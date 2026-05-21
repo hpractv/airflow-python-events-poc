@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_pending
-    ON events (inserted_at)
+    ON events (status, inserted_at)
     WHERE status = 'pending';
 
 CREATE INDEX IF NOT EXISTS idx_events_import_job
