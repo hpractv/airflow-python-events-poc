@@ -22,6 +22,11 @@ def test_invalid_name_trailing_dash():
         EventType("io.mktp/population", "person-added-", 1)
 
 
+def test_invalid_name_not_past_tense():
+    with pytest.raises(ValueError, match="kebab"):
+        EventType("io.mktp/population", "person-add", 1)
+
+
 def test_invalid_version():
     with pytest.raises(ValueError, match="version"):
         EventType("io.mktp/population", "person-added", 0)

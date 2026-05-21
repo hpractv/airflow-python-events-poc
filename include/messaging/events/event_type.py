@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-_KEBAB_RE = re.compile(r'^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$')
+_KEBAB_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*$")
 
 
 @dataclass(frozen=True)
@@ -23,10 +23,8 @@ class EventType:
     version: int = 1
 
     def __post_init__(self) -> None:
-        if not _KEBAB_RE.match(self.name):
-            raise ValueError(
-                f"EventType name must be kebab-case (past-tense recommended): {self.name!r}"
-            )
+        if not _KEBAB_RE.fullmatch(self.name) or not self.name.endswith("ed"):
+            raise ValueError(f"EventType name must be past-tense kebab-case: {self.name!r}")
         if self.version < 1:
             raise ValueError(f"EventType version must be >= 1, got {self.version}")
 

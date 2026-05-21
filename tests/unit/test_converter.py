@@ -10,43 +10,43 @@ def set_env(monkeypatch):
 
 
 def test_returns_cloud_event():
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={"first_name": "Alice"})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={"first_name": "Alice"})
     ce = to_cloud_event(e)
     assert isinstance(ce, CloudEvent)
 
 
 def test_specversion():
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
     ce = to_cloud_event(e)
     assert ce["specversion"] == "1.0"
 
 
 def test_type():
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
     ce = to_cloud_event(e)
     assert ce["type"] == "io.mktp/population/person-added/1"
 
 
 def test_datacontenttype():
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
     ce = to_cloud_event(e)
     assert ce["datacontenttype"] == "application/json"
 
 
 def test_partition_key_equals_subject():
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
     ce = to_cloud_event(e)
     assert ce.get("partitionkey") == ce["subject"]
 
 
 def test_data_contains_import_job_id():
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
     ce = to_cloud_event(e)
     assert ce.data["import_job_id"] == "j1"
 
 
 def test_source_from_env(monkeypatch):
     monkeypatch.setenv("DEFAULT_EVENT_SOURCE", "/test-events")
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
     ce = to_cloud_event(e)
     assert ce["source"] == "/test-events"

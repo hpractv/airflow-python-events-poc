@@ -3,30 +3,26 @@ Python port of IIntegrationEvent from im-practices/cloud-events.
 src/Mktp.Messaging.Events/IIntegrationEvent.cs
 """
 from __future__ import annotations
-from typing import Protocol, runtime_checkable
+
 from datetime import datetime
+from typing import Any, Protocol, runtime_checkable
 
 
 @runtime_checkable
 class IntegrationEvent(Protocol):
-    """Mirrors IIntegrationEvent — each domain event must implement this protocol."""
+    """Mirrors IIntegrationEvent — each domain event exposes these properties."""
 
-    def event_id(self) -> str:
-        """Unique UUID for this event instance."""
-        ...
+    @property
+    def event_id(self) -> str: ...
 
-    def event_type(self) -> str:
-        """Full type string e.g. 'io.mktp/population/person-added/1'."""
-        ...
+    @property
+    def event_type(self) -> str: ...
 
-    def event_subject(self) -> str:
-        """Subject string e.g. 'person/abc123'."""
-        ...
+    @property
+    def event_subject(self) -> str: ...
 
-    def event_time(self) -> datetime:
-        """UTC timestamp for the event."""
-        ...
+    @property
+    def event_time(self) -> datetime: ...
 
-    def data(self) -> dict:
-        """Domain payload dict; serialised into CloudEvent data field."""
-        ...
+    @property
+    def data(self) -> dict[str, Any]: ...

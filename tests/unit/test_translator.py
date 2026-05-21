@@ -11,7 +11,7 @@ def set_env(monkeypatch):
 
 
 def _make_event_data():
-    e = PersonAdded(person_key="k1", import_job_id="j1", after={"first_name": "Alice"})
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={"first_name": "Alice"})
     ce = to_cloud_event(e)
     return to_azure_event_data(ce), ce
 

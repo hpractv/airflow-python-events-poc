@@ -7,95 +7,180 @@ Mirrors the event type table from the epic:
   delete -> PersonDeleted  (io.mktp/population/person-deleted/1)
 """
 from __future__ import annotations
-import uuid
+
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any
+from datetime import datetime
+from typing import Any, ClassVar, Mapping
+from uuid import uuid4
 
-from messaging.events.event_type import EventType
 from messaging.events.event_subject import EventSubject
-
-_PREFIX = "io.mktp/population"
-_PERSON_ADDED_TYPE = EventType(_PREFIX, "person-added", 1)
-_PERSON_UPDATED_TYPE = EventType(_PREFIX, "person-updated", 1)
-_PERSON_DELETED_TYPE = EventType(_PREFIX, "person-deleted", 1)
+from messaging.events.event_type import EventType
 
 
-@dataclass
+@dataclass(init=False)
 class PersonAdded:
     """Emitted when a person row is inserted into population."""
+
     person_key: str
     import_job_id: str
-    after: dict[str, Any]
-    _id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    _time: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    payload: dict[str, Any]
+    _event_id: str = field(init=False, repr=False, compare=False)
+    _event_time: datetime = field(init=False, repr=False, compare=False)
 
+    EVENT_TYPE: ClassVar[EventType] = EventType("io.mktp/population", "person-added", 1)
+
+    def __init__(
+        self,
+        person_key: str,
+        import_job_id: str,
+        payload: Mapping[str, Any] | None = None,
+        *,
+        after: Mapping[str, Any] | None = None,
+        event_id: str | None = None,
+        event_time: datetime | None = None,
+    ) -> None:
+        if payload is None:
+            if after is None:
+                raise TypeError("PersonAdded requires payload or after")
+            payload = after
+        elif after is not None:
+            raise TypeError("pass either payload or after, not both")
+
+        self.person_key = person_key
+        self.import_job_id = import_job_id
+        self.payload = dict(payload)
+        self._event_id = str(event_id or uuid4())
+        self._event_time = event_time or datetime.utcnow()
+
+    @property
     def event_id(self) -> str:
-        return self._id
+        return self._event_id
 
+    @property
     def event_type(self) -> str:
-        return _PERSON_ADDED_TYPE.full_type
+        return self.EVENT_TYPE.full_type
 
+    @property
     def event_subject(self) -> str:
         return str(EventSubject("person", self.person_key))
 
+    @property
     def event_time(self) -> datetime:
-        return self._time
+        return self._event_time
 
-    def data(self) -> dict:
-        return {"import_job_id": self.import_job_id, **self.after}
+    @property
+    def data(self) -> dict[str, Any]:
+        return {**self.payload, "import_job_id": self.import_job_id}
 
 
-@dataclass
+@dataclass(init=False)
 class PersonUpdated:
     """Emitted when a person row is updated in population."""
+
     person_key: str
     import_job_id: str
-    before: dict[str, Any]
-    after: dict[str, Any]
-    _id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    _time: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    payload: dict[str, Any]
+    _event_id: str = field(init=False, repr=False, compare=False)
+    _event_time: datetime = field(init=False, repr=False, compare=False)
 
+    EVENT_TYPE: ClassVar[EventType] = EventType("io.mktp/population", "person-updated", 1)
+
+    def __init__(
+        self,
+        person_key: str,
+        import_job_id: str,
+        payload: Mapping[str, Any] | None = None,
+        *,
+        before: Mapping[str, Any] | None = None,
+        after: Mapping[str, Any] | None = None,
+        event_id: str | None = None,
+        event_time: datetime | None = None,
+    ) -> None:
+        if payload is None:
+            if before is None or after is None:
+                raise TypeError("PersonUpdated requires payload or before and after")
+            payload = {"before": before, "after": after}
+        elif before is not None or after is not None:
+            raise TypeError("pass either payload or before/after, not both")
+
+        self.person_key = person_key
+        self.import_job_id = import_job_id
+        self.payload = dict(payload)
+        self._event_id = str(event_id or uuid4())
+        self._event_time = event_time or datetime.utcnow()
+
+    @property
     def event_id(self) -> str:
-        return self._id
+        return self._event_id
 
+    @property
     def event_type(self) -> str:
-        return _PERSON_UPDATED_TYPE.full_type
+        return self.EVENT_TYPE.full_type
 
+    @property
     def event_subject(self) -> str:
         return str(EventSubject("person", self.person_key))
 
+    @property
     def event_time(self) -> datetime:
-        return self._time
+        return self._event_time
 
-    def data(self) -> dict:
-        return {
-            "import_job_id": self.import_job_id,
-            "before": self.before,
-            "after": self.after,
-        }
+    @property
+    def data(self) -> dict[str, Any]:
+        return {**self.payload, "import_job_id": self.import_job_id}
 
 
-@dataclass
+@dataclass(init=False)
 class PersonDeleted:
     """Emitted when a person row is deleted from population."""
+
     person_key: str
     import_job_id: str
-    before: dict[str, Any]
-    _id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    _time: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    payload: dict[str, Any]
+    _event_id: str = field(init=False, repr=False, compare=False)
+    _event_time: datetime = field(init=False, repr=False, compare=False)
 
+    EVENT_TYPE: ClassVar[EventType] = EventType("io.mktp/population", "person-deleted", 1)
+
+    def __init__(
+        self,
+        person_key: str,
+        import_job_id: str,
+        payload: Mapping[str, Any] | None = None,
+        *,
+        before: Mapping[str, Any] | None = None,
+        event_id: str | None = None,
+        event_time: datetime | None = None,
+    ) -> None:
+        if payload is None:
+            if before is None:
+                raise TypeError("PersonDeleted requires payload or before")
+            payload = {"before": before}
+        elif before is not None:
+            raise TypeError("pass either payload or before, not both")
+
+        self.person_key = person_key
+        self.import_job_id = import_job_id
+        self.payload = dict(payload)
+        self._event_id = str(event_id or uuid4())
+        self._event_time = event_time or datetime.utcnow()
+
+    @property
     def event_id(self) -> str:
-        return self._id
+        return self._event_id
 
+    @property
     def event_type(self) -> str:
-        return _PERSON_DELETED_TYPE.full_type
+        return self.EVENT_TYPE.full_type
 
+    @property
     def event_subject(self) -> str:
         return str(EventSubject("person", self.person_key))
 
+    @property
     def event_time(self) -> datetime:
-        return self._time
+        return self._event_time
 
-    def data(self) -> dict:
-        return {"import_job_id": self.import_job_id, "before": self.before}
+    @property
+    def data(self) -> dict[str, Any]:
+        return {**self.payload, "import_job_id": self.import_job_id}

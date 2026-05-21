@@ -23,13 +23,13 @@ def to_cloud_event(
 
     attributes = {
         "specversion": "1.0",
-        "id": event.event_id(),
-        "type": event.event_type(),
+        "id": event.event_id,
+        "type": event.event_type,
         "source": resolved_source,
-        "subject": event.event_subject(),
-        "time": event.event_time().isoformat(),
+        "subject": event.event_subject,
+        "time": event.event_time.isoformat(),
         "datacontenttype": "application/json",
     }
-    add_partition_key(attributes, event.event_subject())
+    add_partition_key(attributes, event.event_subject)
 
-    return CloudEvent(attributes=attributes, data=event.data())
+    return CloudEvent(attributes=attributes, data=event.data)
