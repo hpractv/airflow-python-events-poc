@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 from cloudevents.v1.http import CloudEvent
 from messaging.events.population_events import PersonAdded
@@ -31,6 +33,13 @@ def test_datacontenttype():
     e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
     ce = to_cloud_event(e)
     assert ce["datacontenttype"] == "application/json"
+
+
+def test_time_uses_event_time():
+    e = PersonAdded(person_key="k1", import_job_id="j1", payload={})
+    ce = to_cloud_event(e)
+    assert isinstance(ce["time"], datetime)
+    assert ce["time"] == e.event_time
 
 
 def test_partition_key_equals_subject():
