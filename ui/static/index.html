@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Airflow Outbox EventHub POC Harness</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #f5f5f5; color: #333; padding: 20px; }
+  h1 { margin-bottom: 16px; font-size: 1.4rem; color: #1a1a2e; }
+  h2 { font-size: 1rem; color: #444; margin-bottom: 8px; }
+  .card { background: white; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  label { display: block; font-size:.85rem; color: #555; margin-bottom:4px; }
+  input[type=file] { border:1px solid #ccc; padding:6px; border-radius:4px; width:100%; }
+  button { background:#0969da; color:white; border:none; padding:8px 20px; border-radius:4px; cursor:pointer; font-size:.9rem; }
+  button:hover { background:#0550ae; }
+  .status-badge { display:inline-block; padding:2px 10px; border-radius:12px; font-size:.8rem; font-weight:600; }
+  .queued { background:#fff3cd; color:#856404; }
+  .processing { background:#cce5ff; color:#004085; }
+  .done { background:#d4edda; color:#155724; }
+  .failed { background:#f8d7da; color:#721c24; }
+  .pending { background:#fff3cd; color:#856404; }
+  .published { background:#d4edda; color:#155724; }
+  table { width:100%; border-collapse:collapse; font-size:.85rem; }
+  th { background:#f0f0f0; padding:6px 10px; text-align:left; border-bottom:2px solid #ddd; }
+  td { padding:6px 10px; border-bottom:1px solid #eee; word-break:break-all; max-width:300px; }
+  #log { max-height: 400px; overflow-y:auto; }
+  .kv { display:flex; gap:8px; margin-bottom:4px; font-size:.85rem; }
+  .kv-label { color:#888; min-width:100px; }
+  .empty { color:#999; font-style:italic; }
+</style>
+</head>
+<body>
+<h1>&#9992; Airflow Outbox EventHub POC Harness</h1>
+
+<div class="card">
+  <h2>Upload Import CSV</h2>
+  <form id="uploadForm">
+    <div style="margin-bottom:10px">
+      <label>CSV File</label>
+      <input type="file" id="csvFile" accept=".csv" required>
+    </div>
+    <button type="submit">Upload &amp; Queue Job</button>
+  </form>
+</div>
+
+<div class="card" id="jobPanel" style="display:none">
+  <h2>Job Status</h2>
+  <div id="jobInfo"></div>
+</div>
+
+<div class="card" id="streamPanel" style="display:none">
+  <h2>Live CloudEvent Stream <span id="eventCount" style="font-size:.8rem;color:#888">(0 events)</span></h2>
+  <div id="log">
+    <table>
+      <thead><tr><th>#</th><th>Type</th><th>Subject</th><th>Time</th><th>import_job_id</th></tr></thead>
+      <tbody id="eventBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let currentJobId = null;
+let evtSource = null;
+let eventCount = 0;
+let pollInterval = null;
+
+document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const file = document.getElementById('csvFile').files[0];
+  if (!file) return;
+
+  const fd = new FormData();
+  fd.append('file', file);
+
+  const resp = await fetch('/upload', { method: 'POST', body: fd });
+  if (!resp.ok) { alert('Upload failed: ' + await resp.text()); return; }
+
+  const { job_id } = await resp.json();
+  currentJobId = job_id;
+  eventCount = 0;
+  document.getElementById('eventCount').textContent = '(0 events)';
+  document.getElementById('eventBody').innerHTML = '';
+
+  document.getElementById('jobPanel').style.display = 'block';
+  document.getElementById('streamPanel').style.display = 'block';
+
+  startPolling();
+  startStream();
+});
+
+function startPolling() {
+  if (pollInterval) clearInterval(pollInterval);
+  pollInterval = setInterval(pollJob, 2000);
+  pollJob();
+}
+
+async function pollJob() {
+  if (!currentJobId) return;
+  const resp = await fetch('/jobs/' + currentJobId);
+  if (!resp.ok) return;
+  const job = await resp.json();
+  renderJob(job);
+}
+
+function renderJob(job) {
+  const cc = job.crud_counts || {};
+  const ec = job.event_counts || {};
+  document.getElementById('jobInfo').innerHTML = `
+    <div class="kv"><span class="kv-label">Job ID</span><code>${job.id}</code></div>
+    <div class="kv"><span class="kv-label">File</span>${job.filename}</div>
+    <div class="kv"><span class="kv-label">Status</span><span class="status-badge ${job.status}">${job.status}</span></div>
+    <div class="kv"><span class="kv-label">Rows</span>${job.row_count ?? '—'}</div>
+    <div class="kv"><span class="kv-label">CRUD ops</span>add: ${cc.add||0} / update: ${cc.update||0} / delete: ${cc.delete||0}</div>
+    <div class="kv"><span class="kv-label">Events</span>pending: ${ec.pending||0} / published: ${ec.published||0} / failed: ${ec.failed||0}</div>
+    ${job.error ? `<div class="kv"><span class="kv-label" style="color:red">Error</span>${job.error}</div>` : ''}
+  `;
+}
+
+function startStream() {
+  if (evtSource) evtSource.close();
+  evtSource = new EventSource('/jobs/' + currentJobId + '/stream');
+  evtSource.onmessage = (e) => {
+    const payload = JSON.parse(e.data);
+    if (payload.heartbeat) return;
+    const attrs = payload.attributes || {};
+    const data = payload.data || {};
+    eventCount++;
+    document.getElementById('eventCount').textContent = `(${eventCount} events)`;
+    const tbody = document.getElementById('eventBody');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${eventCount}</td>
+      <td style="font-size:.78rem">${attrs.type || ''}</td>
+      <td>${attrs.subject || ''}</td>
+      <td style="font-size:.78rem">${attrs.time || ''}</td>
+      <td style="font-size:.78rem">${data.import_job_id || ''}</td>
+    `;
+    tbody.insertBefore(tr, tbody.firstChild);
+  };
+  evtSource.onerror = () => {
+    console.warn('SSE connection error, will retry.');
+  };
+}
+</script>
+</body>
+</html>

@@ -1,2 +1,33 @@
 # ralph loop folder
 ralph/**
+
+# secrets
+.env
+*.env
+!.env.example
+
+# terraform
+.terraform/
+terraform.tfstate*
+infra/terraform/.terraform/
+infra/terraform/terraform.tfstate
+infra/terraform/terraform.tfstate.backup
+infra/terraform/.terraform.lock.hcl
+
+# python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.coverage
+htmlcov/
+
+# data
+data/inbox/*.csv
+
+# logs
+logs/
+airflow-logs/

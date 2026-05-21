@@ -1,0 +1,11 @@
+firstName,lastName,zipCode,streetAddress,city,state,number,gender,middleName
+SmallA,TestZ,88001,1 Test Blvd,Fixture,NM,1,M,
+SmallB,TestZ,88002,2 Test Blvd,Fixture,NM,2,F,
+SmallC,TestZ,88003,3 Test Blvd,Fixture,NM,3,M,
+SmallD,TestZ,88004,4 Test Blvd,Fixture,NM,4,F,
+SmallE,TestZ,88005,5 Test Blvd,Fixture,NM,5,M,
+SmallF,TestZ,88006,6 Test Blvd,Fixture,NM,6,F,
+SmallG,TestZ,88007,7 Test Blvd,Fixture,NM,7,M,
+SmallH,TestZ,88008,8 Test Blvd,Fixture,NM,8,F,
+SmallI,TestZ,88009,9 Test Blvd,Fixture,NM,9,M,
+SmallJ,TestZ,88010,10 Test Blvd,Fixture,NM,10,F,

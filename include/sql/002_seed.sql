@@ -1,0 +1,2 @@
+-- Optional seed data for the app database.
+-- Leave empty for POC; upload docs/fake-import-population.csv via the harness UI.
