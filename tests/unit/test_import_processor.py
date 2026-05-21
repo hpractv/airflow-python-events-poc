@@ -100,3 +100,20 @@ def test_diff_population_explicit_delete():
     ops = diff_population([row], conn)
     assert len(ops) == 1
     assert ops[0]["operation"] == "delete"
+
+
+def test_diff_population_explicit_delete_missing_row():
+    conn = MagicMock()
+    mock_result = MagicMock()
+    mock_result.__iter__.return_value = iter([])
+    conn.execute.return_value = mock_result
+
+    row = {"firstName": "Alice", "lastName": "Smith", "zipCode": "12345",
+           "streetAddress": "123 Main", "city": "X", "state": "Y", "number": "1", "gender": "F",
+           "operation": "delete"}
+
+    ops = diff_population([row], conn)
+    assert len(ops) == 1
+    assert ops[0]["operation"] == "delete"
+    assert ops[0]["before"] is None
+    assert ops[0]["after"] is None

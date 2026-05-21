@@ -10,6 +10,8 @@ import hashlib
 import logging
 import os
 from datetime import datetime, timezone
+from collections.abc import Mapping
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -65,6 +67,24 @@ def _row_to_db(row: dict) -> dict:
     return {db_col: row.get(csv_col) for csv_col, db_col in _COL_MAP.items()}
 
 
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, tuple):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+def _cloud_event_payload(event) -> dict[str, Any]:
+    payload = {key: _json_safe(value) for key, value in event.get_attributes().items()}
+    payload["data"] = _json_safe(event.data)
+    return payload
+
+
 def diff_population(rows: list[dict], conn: Connection) -> list[dict]:
     """
     Compare CSV rows against current population table.
@@ -79,16 +99,33 @@ def diff_population(rows: list[dict], conn: Connection) -> list[dict]:
         explicit_op = (row.get("operation") or "").strip().lower() or None
 
         if explicit_op == "delete":
-            if key in existing:
-                ops.append({"operation": "delete", "person_key": key, "before": existing[key], "after": None, "row": row})
+            ops.append(
+                {
+                    "operation": "delete",
+                    "person_key": key,
+                    "before": existing.get(key),
+                    "after": None,
+                    "row": dict(row),
+                }
+            )
             continue
 
-        if key in existing:
-            op = explicit_op or "update"
-            ops.append({"operation": op, "person_key": key, "before": existing[key], "after": _row_to_db(row), "row": row})
+        if explicit_op in {"add", "update"}:
+            op = explicit_op
+        elif key in existing:
+            op = "update"
         else:
-            op = explicit_op or "add"
-            ops.append({"operation": op, "person_key": key, "before": None, "after": _row_to_db(row), "row": row})
+            op = "add"
+
+        ops.append(
+            {
+                "operation": op,
+                "person_key": key,
+                "before": existing.get(key),
+                "after": _row_to_db(row),
+                "row": dict(row),
+            }
+        )
 
     return ops
 
@@ -99,25 +136,29 @@ def process_import(job_id: str, csv_path: str, conn: Connection) -> dict:
     Mirrors UnitOfWork.StoreEventsToOutbox pattern.
     """
     source = os.environ.get("DEFAULT_EVENT_SOURCE", "/poc-events")
+    job_id_value = str(job_id)
+    now = datetime.now(timezone.utc)
 
     conn.execute(
         import_jobs.update()
-        .where(import_jobs.c.id == job_id)
-        .values(status="processing", updated_at=datetime.now(timezone.utc))
+        .where(import_jobs.c.id == job_id_value)
+        .values(status="processing", error=None, updated_at=now)
     )
     conn.commit()
 
     try:
         rows = load_csv(csv_path)
         ops = diff_population(rows, conn)
+        if conn.in_transaction():
+            conn.commit()
         counts: dict[str, int] = {"add": 0, "update": 0, "delete": 0}
 
         with conn.begin():
             for op in ops:
                 operation = op["operation"]
                 key = op["person_key"]
-                before = op["before"]
-                after = op["after"]
+                before = _json_safe(op["before"]) if op["before"] is not None else None
+                after = _json_safe(op["after"]) if op["after"] is not None else None
 
                 if operation == "add":
                     conn.execute(population.insert().values(person_key=key, **after))
@@ -135,45 +176,42 @@ def process_import(job_id: str, csv_path: str, conn: Connection) -> dict:
                 else:
                     raise ValueError(f"Unsupported operation: {operation}")
 
-                conn.execute(crud_operations.insert().values(
-                    job_id=job_id,
-                    person_key=key,
-                    operation=operation,
-                    before=before,
-                    after=after,
-                ))
+                conn.execute(
+                    crud_operations.insert().values(
+                        job_id=job_id_value,
+                        person_key=key,
+                        operation=operation,
+                        before=before,
+                        after=after,
+                    )
+                )
 
                 if operation == "add":
-                    evt = PersonAdded(person_key=key, import_job_id=job_id, after=after)
+                    evt = PersonAdded(person_key=key, import_job_id=job_id_value, after=after or {})
                 elif operation == "update":
-                    evt = PersonUpdated(person_key=key, import_job_id=job_id, before=before, after=after)
+                    evt = PersonUpdated(
+                        person_key=key,
+                        import_job_id=job_id_value,
+                        before=before or {},
+                        after=after or {},
+                    )
                 else:
-                    evt = PersonDeleted(person_key=key, import_job_id=job_id, before=before)
+                    evt = PersonDeleted(person_key=key, import_job_id=job_id_value, before=before or {})
 
                 ce = to_cloud_event(evt, source=source)
-                ce_dict = {
-                    "specversion": ce["specversion"],
-                    "id": ce["id"],
-                    "type": ce["type"],
-                    "source": ce["source"],
-                    "subject": ce["subject"],
-                    "time": ce["time"],
-                    "datacontenttype": ce["datacontenttype"],
-                    "partitionkey": ce.get("partitionkey"),
-                    "data": ce.data,
-                }
-
-                conn.execute(events.insert().values(
-                    import_job_id=job_id,
-                    cloud_event=ce_dict,
-                    status="pending",
-                ))
+                conn.execute(
+                    events.insert().values(
+                        import_job_id=job_id_value,
+                        cloud_event=_cloud_event_payload(ce),
+                        status="pending",
+                    )
+                )
 
             total = counts["add"] + counts["update"] + counts["delete"]
             conn.execute(
                 import_jobs.update()
-                .where(import_jobs.c.id == job_id)
-                .values(status="done", row_count=total, updated_at=datetime.now(timezone.utc))
+                .where(import_jobs.c.id == job_id_value)
+                .values(status="done", row_count=total, error=None, updated_at=datetime.now(timezone.utc))
             )
 
         log.info("Import %s complete: %s", job_id, counts)
@@ -181,14 +219,12 @@ def process_import(job_id: str, csv_path: str, conn: Connection) -> dict:
 
     except Exception as exc:
         log.exception("Import %s failed: %s", job_id, exc)
-        try:
+        if conn.in_transaction():
             conn.rollback()
+        with conn.begin():
             conn.execute(
                 import_jobs.update()
-                .where(import_jobs.c.id == job_id)
+                .where(import_jobs.c.id == job_id_value)
                 .values(status="failed", error=str(exc), updated_at=datetime.now(timezone.utc))
             )
-            conn.commit()
-        except Exception:
-            pass
         raise

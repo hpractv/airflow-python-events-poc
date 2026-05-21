@@ -64,10 +64,14 @@ def test_commit_adds_rows(pg_engine, job_id, tmp_path):
         pop_count = conn.execute(text("SELECT count(*) FROM population")).scalar()
         crud_count = conn.execute(text("SELECT count(*) FROM crud_operations")).scalar()
         evt_count = conn.execute(text("SELECT count(*) FROM events WHERE status='pending'")) .scalar()
+        event = conn.execute(text("SELECT cloud_event FROM events LIMIT 1")).fetchone()[0]
         job = conn.execute(text("SELECT status FROM import_jobs WHERE id=:id"), {"id": job_id}).fetchone()
     assert pop_count == 3
     assert crud_count == 3
     assert evt_count == 3
+    assert isinstance(event["time"], str)
+    assert event["partitionkey"] == event["subject"]
+    assert event["data"]["import_job_id"] == job_id
     assert job.status == "done"
 
 
@@ -83,3 +87,40 @@ def test_import_job_id_on_events(pg_engine, job_id, tmp_path):
         ).fetchall()
     assert len(rows) == 2
     assert all(r[0] == job_id for r in rows)
+
+
+def test_rollback_on_outbox_failure(pg_engine, job_id, tmp_path, monkeypatch):
+    import population.import_processor as importer
+    from population.import_processor import process_import
+
+    real_to_cloud_event = importer.to_cloud_event
+    call_count = {"value": 0}
+
+    def flaky_to_cloud_event(event, source=None):
+        call_count["value"] += 1
+        if call_count["value"] == 2:
+            raise RuntimeError("simulated outbox failure")
+        return real_to_cloud_event(event, source=source)
+
+    monkeypatch.setattr(importer, "to_cloud_event", flaky_to_cloud_event)
+
+    csv_path = _write_test_csv(tmp_path, _make_rows(2))
+
+    with pg_engine.connect() as conn:
+        with pytest.raises(RuntimeError, match="simulated outbox failure"):
+            process_import(job_id, csv_path, conn)
+
+    with pg_engine.connect() as conn:
+        pop_count = conn.execute(text("SELECT count(*) FROM population")).scalar()
+        crud_count = conn.execute(text("SELECT count(*) FROM crud_operations")).scalar()
+        evt_count = conn.execute(text("SELECT count(*) FROM events")).scalar()
+        job = conn.execute(
+            text("SELECT status, error FROM import_jobs WHERE id=:id"),
+            {"id": job_id},
+        ).fetchone()
+
+    assert pop_count == 0
+    assert crud_count == 0
+    assert evt_count == 0
+    assert job.status == "failed"
+    assert "simulated outbox failure" in job.error
