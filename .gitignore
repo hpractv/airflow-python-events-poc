@@ -1,5 +1,6 @@
 # ralph loop folder
-ralph/**
+ralph/
+.ralph/
 
 # secrets
 .env
