@@ -1,0 +1,38 @@
+# Ralph agent container for developing this repo (see ralph-gui/docker/local-repo-image-override.md).
+# In Ralph: Settings → Docker Agents → Compose file: docker/docker-compose.agents.yml
+# Enable "Allow agents to run Docker" for task 13 (nested compose E2E).
+services:
+  ralph-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.ralph-agent
+      args:
+        INSTALL_COPILOT: ${INSTALL_COPILOT:-true}
+        INSTALL_CLAUDE: ${INSTALL_CLAUDE:-false}
+        INSTALL_GEMINI: ${INSTALL_GEMINI:-false}
+        INSTALL_CURSOR: ${INSTALL_CURSOR:-false}
+        INSTALL_DOCKER_CLI: ${INSTALL_DOCKER_CLI:-true}
+    command: [ "sleep", "infinity" ]
+    working_dir: /workspace
+    volumes:
+      - ${RALPH_REPO_ROOT:-..}:/workspace
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    environment:
+      # Host repo path for nested `docker compose -f docker/docker-compose.yml` (must match volume source).
+      - RALPH_REPO_ROOT=${RALPH_REPO_ROOT:-}
+      - GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-Ralph Agent}
+      - GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-ralph@localhost}
+      - GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-Ralph Agent}
+      - GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-ralph@localhost}
+      - DOCKER_HOST=${DOCKER_HOST:-unix:///var/run/docker.sock}
+      # Auth keys (COPILOT_GITHUB_TOKEN, GH_TOKEN, ANTHROPIC_API_KEY, etc.) come from env_file only.
+      # Do not set them here with ${VAR:-}: an empty host env overrides ../.env and breaks Copilot.
+      - RUN_E2E_TESTS=${RUN_E2E_TESTS:-1}
+      # UI ports are published on the host; reach them from inside the agent via host gateway.
+      - UI_BASE_URL=${UI_BASE_URL:-http://host.docker.internal:8081}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - path: ../.env
+        required: false
+    restart: "no"
