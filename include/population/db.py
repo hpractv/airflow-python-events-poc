@@ -6,6 +6,8 @@ import os
 from contextlib import contextmanager
 from functools import lru_cache
 
+import sqlalchemy
+
 from sqlalchemy import (
     CheckConstraint,
     Column,
@@ -87,7 +89,11 @@ events = Table(
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
     url = os.environ["OUTBOX_DATABASE_URL"]
-    return create_engine(url, pool_pre_ping=True)
+    # Airflow 2.9 image ships SQLAlchemy 1.4; local/dev uses 2.x.
+    kwargs: dict = {"pool_pre_ping": True}
+    if sqlalchemy.__version__.startswith("1."):
+        kwargs["future"] = True
+    return create_engine(url, **kwargs)
 
 
 @contextmanager

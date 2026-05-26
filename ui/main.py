@@ -35,7 +35,7 @@ engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     task = asyncio.create_task(sub_module.start_subscriber(loop))
     yield
     task.cancel()
@@ -52,6 +52,11 @@ app = FastAPI(title="POC Harness UI", lifespan=lifespan)
 async def index():
     html_path = Path(__file__).parent / "static" / "index.html"
     return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
 
 
 @app.post("/upload")
@@ -142,13 +147,54 @@ async def get_job_events(job_id: str):
 async def stream_events(job_id: str):
     queue = sub_module.subscribe(job_id)
 
+    def _cloud_event_payload(cloud_event: dict) -> dict:
+        attributes = {k: v for k, v in cloud_event.items() if k != "data" and v is not None}
+        return {"attributes": attributes, "data": cloud_event.get("data", {})}
+
+    def _published_payloads(seen_event_ids: set[str]) -> list[dict]:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT cloud_event FROM events "
+                    "WHERE import_job_id = :id AND status = 'published' "
+                    "ORDER BY inserted_at"
+                ),
+                {"id": job_id},
+            ).fetchall()
+
+        payloads: list[dict] = []
+        for row in rows:
+            cloud_event = row.cloud_event or {}
+            event_id = cloud_event.get("id")
+            if event_id and event_id in seen_event_ids:
+                continue
+            if event_id:
+                seen_event_ids.add(event_id)
+            payloads.append(_cloud_event_payload(cloud_event))
+        return payloads
+
     async def generator():
+        seen_event_ids: set[str] = set()
         try:
+            for payload in _published_payloads(seen_event_ids):
+                yield {"data": json.dumps(payload)}
+
             while True:
                 try:
                     payload = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    attributes = payload.get("attributes") or {}
+                    event_id = attributes.get("id")
+                    if event_id and event_id in seen_event_ids:
+                        continue
+                    if event_id:
+                        seen_event_ids.add(event_id)
                     yield {"data": json.dumps(payload)}
                 except asyncio.TimeoutError:
+                    backfill = _published_payloads(seen_event_ids)
+                    if backfill:
+                        for payload in backfill:
+                            yield {"data": json.dumps(payload)}
+                        continue
                     yield {"data": json.dumps({"heartbeat": True})}
         except asyncio.CancelledError:
             pass
