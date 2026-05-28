@@ -16,6 +16,9 @@ infra/terraform/terraform.tfstate.backup
 infra/terraform/.terraform.lock.hcl
 
 # python
+.venv/
+.venv*/
+venv/
 __pycache__/
 *.pyc
 *.pyo
