@@ -17,12 +17,12 @@ UI_BASE_URL = os.environ.get("UI_BASE_URL", "http://localhost:8081")
 def csv_fixture(tmp_path):
     run_tag = uuid.uuid4().hex[:8]
     rows = [
-        "firstName,lastName,zipCode,streetAddress,city,state,number,gender,middleName",
+        "id,firstName,lastName,zipCode,streetAddress,city,state,number,gender,middleName",
     ]
     for i in range(10):
         zip_code = f"{90000 + ((int(run_tag[:4], 16) + i) % 10000):05d}"
         rows.append(
-            f"E2EFirst-{run_tag}-{i},E2ELast-{run_tag}-{i},{zip_code},"
+            f"e2e-{run_tag}-{i},E2EFirst-{run_tag}-{i},E2ELast-{run_tag}-{i},{zip_code},"
             f"E2E-{run_tag}-{i} Test Ave,TestCity,TX,{i},M,"
         )
     p = tmp_path / "e2e_test.csv"

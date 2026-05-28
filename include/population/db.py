@@ -35,6 +35,7 @@ import_jobs = Table(
     Column("stored_path", Text, nullable=False),
     Column("status", String(20), nullable=False, server_default=text("'queued'")),
     Column("row_count", Integer),
+    Column("skipped_count", Integer),
     Column("error", Text),
     Column("created_at", DateTime(timezone=True), server_default=text("now()")),
     Column("updated_at", DateTime(timezone=True), server_default=text("now()")),
@@ -45,6 +46,7 @@ population = Table(
     "population",
     metadata,
     Column("person_key", Text, primary_key=True),
+    Column("id", Text, nullable=False),
     Column("first_name", Text),
     Column("middle_name", Text),
     Column("last_name", Text),
@@ -54,6 +56,7 @@ population = Table(
     Column("zip_code", Text),
     Column("number", Text),
     Column("gender", Text),
+    Column("age", Integer),
     Column("created_at", DateTime(timezone=True), server_default=text("now()")),
     Column("updated_at", DateTime(timezone=True), server_default=text("now()")),
 )
@@ -71,8 +74,8 @@ crud_operations = Table(
     CheckConstraint("operation IN ('add', 'update', 'delete')", name="crud_operations_operation_check"),
 )
 
-events = Table(
-    "events",
+outbox = Table(
+    "outbox",
     metadata,
     Column("id", UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")),
     Column("import_job_id", UUID(as_uuid=True), ForeignKey("import_jobs.id"), nullable=False),
@@ -82,7 +85,7 @@ events = Table(
     Column("published_at", DateTime(timezone=True)),
     Column("retry_count", Integer, nullable=False, server_default=text("0")),
     Column("last_error", Text),
-    CheckConstraint("status IN ('pending', 'published', 'failed')", name="events_status_check"),
+    CheckConstraint("status IN ('pending', 'published', 'failed')", name="outbox_status_check"),
 )
 
 

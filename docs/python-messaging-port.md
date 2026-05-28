@@ -83,7 +83,7 @@ ce = to_cloud_event(event, source="/poc-events")
 ```
 
 ## 7. Outbox pattern
-Serialize CloudEvents inside the same transaction that mutates domain tables. In this POC the `events.cloud_event` column stores structured JSONB.
+Serialize CloudEvents inside the same transaction that mutates domain tables. In this POC the `outbox.cloud_event` column stores structured JSONB.
 
 Pseudocode:
 
@@ -93,7 +93,7 @@ BEGIN
   write audit rows
   for each domain event:
     ce = to_cloud_event(event)
-    INSERT events(import_job_id, cloud_event, status='pending')
+    INSERT outbox(import_job_id, cloud_event, status='pending')
 COMMIT
 ```
 
@@ -115,9 +115,9 @@ BEGIN
   rows = SELECT pending FOR UPDATE SKIP LOCKED LIMIT N
   send rows to Event Hub
   if success:
-    UPDATE events SET status='published', published_at=now()
+    UPDATE outbox SET status='published', published_at=now()
   else:
-    UPDATE events SET retry_count=retry_count+1,
+    UPDATE outbox SET retry_count=retry_count+1,
                      status=CASE WHEN retry_count+1 >= max THEN 'failed' ELSE 'pending' END,
                      last_error=?
 COMMIT

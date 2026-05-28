@@ -6,7 +6,6 @@ Mirrors Producer.IntegrationLayer/UnitOfWork.cs from im-practices/cloud-events
 """
 from __future__ import annotations
 import csv
-import hashlib
 import logging
 import os
 from datetime import datetime, timezone
@@ -18,16 +17,17 @@ from sqlalchemy.engine import Connection
 
 from messaging.events.population_events import PersonAdded, PersonUpdated, PersonDeleted
 from messaging.events.cloudevents.converter import to_cloud_event
-from population.db import import_jobs, population, crud_operations, events
+from population.db import import_jobs, population, crud_operations, outbox
 
 log = logging.getLogger(__name__)
 
 _REQUIRED_HEADERS = {
-    "firstName", "lastName", "zipCode", "streetAddress",
+    "id", "firstName", "lastName", "zipCode", "streetAddress",
     "city", "state", "number", "gender",
 }
 
 _COL_MAP = {
+    "id": "id",
     "firstName": "first_name",
     "middleName": "middle_name",
     "lastName": "last_name",
@@ -37,18 +37,18 @@ _COL_MAP = {
     "zipCode": "zip_code",
     "number": "number",
     "gender": "gender",
+    "age": "age",
 }
+
+_PERSON_DATA_COLS = tuple(_COL_MAP.values())
 
 
 def compute_person_key(row: dict) -> str:
-    """sha256 of normalised firstName|lastName|zipCode|streetAddress."""
-    parts = "|".join([
-        (row.get("firstName", "") or "").strip().lower(),
-        (row.get("lastName", "") or "").strip().lower(),
-        (row.get("zipCode", "") or "").strip().lower(),
-        (row.get("streetAddress", "") or "").strip().lower(),
-    ])
-    return hashlib.sha256(parts.encode("utf-8")).hexdigest()
+    """Stable person identifier from the CSV id column."""
+    person_id = (row.get("id") or "").strip()
+    if not person_id:
+        raise ValueError("CSV row missing id")
+    return person_id
 
 
 def load_csv(path: str) -> list[dict]:
@@ -64,7 +64,32 @@ def load_csv(path: str) -> list[dict]:
 
 def _row_to_db(row: dict) -> dict:
     """Map CSV column names to DB column names."""
-    return {db_col: row.get(csv_col) for csv_col, db_col in _COL_MAP.items()}
+    mapped = {db_col: row.get(csv_col) for csv_col, db_col in _COL_MAP.items()}
+    raw_age = (mapped.get("age") or "").strip()
+    mapped["age"] = int(raw_age) if raw_age else None
+    return mapped
+
+
+def _normalize_person_value(col: str, value: Any) -> Any:
+    if col == "age":
+        if value is None or value == "":
+            return None
+        return int(value)
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def person_record_changed(existing: Mapping[str, Any] | None, after: Mapping[str, Any]) -> bool:
+    """True when any mapped person field differs from the stored row."""
+    if existing is None:
+        return True
+    for col in _PERSON_DATA_COLS:
+        before_val = _normalize_person_value(col, existing.get(col))
+        after_val = _normalize_person_value(col, after.get(col))
+        if before_val != after_val:
+            return True
+    return False
 
 
 def _json_safe(value: Any) -> Any:
@@ -85,15 +110,17 @@ def _cloud_event_payload(event) -> dict[str, Any]:
     return payload
 
 
-def diff_population(rows: list[dict], conn: Connection) -> list[dict]:
+def diff_population(rows: list[dict], conn: Connection) -> tuple[list[dict], int]:
     """
     Compare CSV rows against current population table.
-    Returns list of dicts: {operation, person_key, before, after, row}
+    Returns (ops, skipped) where ops is a list of dicts:
+    {operation, person_key, before, after, row}, and skipped is unchanged rows.
     """
     result = conn.execute(text("SELECT * FROM population"))
     existing: dict[str, dict] = {r.person_key: dict(r._mapping) for r in result}
 
     ops = []
+    skipped = 0
     for row in rows:
         key = compute_person_key(row)
         explicit_op = (row.get("operation") or "").strip().lower() or None
@@ -110,9 +137,26 @@ def diff_population(rows: list[dict], conn: Connection) -> list[dict]:
             )
             continue
 
-        if explicit_op in {"add", "update"}:
-            op = explicit_op
+        after = _row_to_db(row)
+        before = existing.get(key)
+
+        if explicit_op == "add":
+            if key in existing:
+                if not person_record_changed(before, after):
+                    skipped += 1
+                    continue
+                op = "update"
+            else:
+                op = "add"
+        elif explicit_op == "update":
+            if not person_record_changed(before, after):
+                skipped += 1
+                continue
+            op = "update"
         elif key in existing:
+            if not person_record_changed(before, after):
+                skipped += 1
+                continue
             op = "update"
         else:
             op = "add"
@@ -121,13 +165,13 @@ def diff_population(rows: list[dict], conn: Connection) -> list[dict]:
             {
                 "operation": op,
                 "person_key": key,
-                "before": existing.get(key),
-                "after": _row_to_db(row),
+                "before": before,
+                "after": after,
                 "row": dict(row),
             }
         )
 
-    return ops
+    return ops, skipped
 
 
 def process_import(job_id: str, csv_path: str, conn: Connection) -> dict:
@@ -148,10 +192,10 @@ def process_import(job_id: str, csv_path: str, conn: Connection) -> dict:
 
     try:
         rows = load_csv(csv_path)
-        ops = diff_population(rows, conn)
+        ops, skipped = diff_population(rows, conn)
         if conn.in_transaction():
             conn.commit()
-        counts: dict[str, int] = {"add": 0, "update": 0, "delete": 0}
+        counts: dict[str, int] = {"add": 0, "update": 0, "delete": 0, "skipped": skipped}
 
         with conn.begin():
             for op in ops:
@@ -200,7 +244,7 @@ def process_import(job_id: str, csv_path: str, conn: Connection) -> dict:
 
                 ce = to_cloud_event(evt, source=source)
                 conn.execute(
-                    events.insert().values(
+                    outbox.insert().values(
                         import_job_id=job_id_value,
                         cloud_event=_cloud_event_payload(ce),
                         status="pending",
@@ -211,11 +255,23 @@ def process_import(job_id: str, csv_path: str, conn: Connection) -> dict:
             conn.execute(
                 import_jobs.update()
                 .where(import_jobs.c.id == job_id_value)
-                .values(status="done", row_count=total, error=None, updated_at=datetime.now(timezone.utc))
+                .values(
+                    status="done",
+                    row_count=total,
+                    skipped_count=skipped,
+                    error=None,
+                    updated_at=datetime.now(timezone.utc),
+                )
             )
 
         log.info("Import %s complete: %s", job_id, counts)
-        return {"job_id": job_id, "row_count": sum(counts.values()), "ops_by_type": counts}
+        applied = counts["add"] + counts["update"] + counts["delete"]
+        return {
+            "job_id": job_id,
+            "row_count": applied,
+            "skipped": skipped,
+            "ops_by_type": counts,
+        }
 
     except Exception as exc:
         log.exception("Import %s failed: %s", job_id, exc)

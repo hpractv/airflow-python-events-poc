@@ -1,5 +1,5 @@
 eventhub_target     = "azure"
 resource_group_name = "rg-airflow-poc"
-location            = "eastus2"
+location            = "westus2"
 namespace_name      = "airflow-poc-ns"
 eventhub_name       = "poc-events"

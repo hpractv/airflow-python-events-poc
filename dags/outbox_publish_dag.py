@@ -18,7 +18,7 @@ from airflow.operators.python import PythonOperator
 log = logging.getLogger(__name__)
 
 _MAX_RETRIES = 3
-_BATCH_LIMIT = 100
+_BATCH_LIMIT = 500
 
 
 def _publish(**context):
@@ -52,7 +52,7 @@ def _publish(**context):
     with engine.begin() as conn:
         rows = conn.execute(
             text(
-                "SELECT id, cloud_event FROM events "
+                "SELECT id, cloud_event FROM outbox "
                 "WHERE status = 'pending' "
                 "ORDER BY inserted_at "
                 "FOR UPDATE SKIP LOCKED "
@@ -97,7 +97,7 @@ def _publish(**context):
         if sent_ids:
             conn.execute(
                 text(
-                    "UPDATE events SET status='published', published_at=:now "
+                    "UPDATE outbox SET status='published', published_at=:now "
                     "WHERE id = ANY(CAST(:ids AS uuid[]))"
                 ),
                 {"now": now, "ids": sent_ids},
@@ -107,7 +107,7 @@ def _publish(**context):
         if failed_ids:
             conn.execute(
                 text(
-                    "UPDATE events SET "
+                    "UPDATE outbox SET "
                     "retry_count = retry_count + 1, "
                     "last_error = :err, "
                     f"status = CASE WHEN retry_count + 1 >= {_MAX_RETRIES} THEN 'failed' ELSE 'pending' END "
@@ -119,7 +119,7 @@ def _publish(**context):
 
 with DAG(
     dag_id="outbox_publish_dag",
-    schedule="*/2 * * * *",
+    schedule="*/1 * * * *",
     start_date=datetime(2024, 1, 1),
     catchup=False,
     max_active_runs=1,

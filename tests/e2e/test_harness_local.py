@@ -62,7 +62,7 @@ def _run_publish_once(engine):
     with engine.begin() as conn:
         rows = conn.execute(
             text(
-                "SELECT id FROM events WHERE status = 'pending' "
+                "SELECT id FROM outbox WHERE status = 'pending' "
                 "ORDER BY inserted_at FOR UPDATE SKIP LOCKED LIMIT 100"
             )
         ).fetchall()
@@ -71,7 +71,7 @@ def _run_publish_once(engine):
         ids = [str(r.id) for r in rows]
         conn.execute(
             text(
-                "UPDATE events SET status='published', published_at=:now "
+                "UPDATE outbox SET status='published', published_at=:now "
                 "WHERE id = ANY(CAST(:ids AS uuid[]))"
             ),
             {"now": now, "ids": ids},
@@ -84,7 +84,7 @@ def _run_publish_once(engine):
 # ---------------------------------------------------------------------------
 
 _FIELDNAMES = [
-    "firstName", "lastName", "zipCode", "streetAddress",
+    "id", "firstName", "lastName", "zipCode", "streetAddress",
     "city", "state", "number", "gender", "middleName",
 ]
 
@@ -92,6 +92,7 @@ _FIELDNAMES = [
 def _write_csv(path, n: int):
     rows = [
         {
+            "id": f"e2e-person-{i:04d}",
             "firstName": f"E2EFirst{i}",
             "lastName": f"E2ELast{i}",
             "zipCode": f"9{i:04d}",

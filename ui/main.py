@@ -100,7 +100,7 @@ async def get_job(job_id: str):
 
         event_counts = conn.execute(
             text(
-                "SELECT status, count(*) AS cnt FROM events "
+                "SELECT status, count(*) AS cnt FROM outbox "
                 "WHERE import_job_id = :id GROUP BY status"
             ),
             {"id": job_id},
@@ -111,6 +111,7 @@ async def get_job(job_id: str):
         "filename": job.filename,
         "status": job.status,
         "row_count": job.row_count,
+        "skipped_count": getattr(job, "skipped_count", None),
         "error": job.error,
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "crud_counts": {r.operation: r.cnt for r in crud_counts},
@@ -124,7 +125,7 @@ async def get_job_events(job_id: str):
         rows = conn.execute(
             text(
                 "SELECT id, cloud_event, status, inserted_at, published_at, retry_count, last_error "
-                "FROM events WHERE import_job_id = :id ORDER BY inserted_at"
+                "FROM outbox WHERE import_job_id = :id ORDER BY inserted_at"
             ),
             {"id": job_id},
         ).fetchall()
@@ -155,7 +156,7 @@ async def stream_events(job_id: str):
         with engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    "SELECT cloud_event FROM events "
+                    "SELECT cloud_event FROM outbox "
                     "WHERE import_job_id = :id AND status = 'published' "
                     "ORDER BY inserted_at"
                 ),

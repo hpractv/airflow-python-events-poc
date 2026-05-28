@@ -7,5 +7,5 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'app')\gexec
 EOSQL
 
-# Run schema migration against app DB
+# Run schema against app DB
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "app" -f /docker-entrypoint-initdb.d/001_schema.sql

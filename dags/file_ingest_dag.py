@@ -1,7 +1,7 @@
 """
 file_ingest_dag — polls import_jobs for queued jobs and processes each CSV.
 
-Transaction semantics: ALL of population CRUD + crud_operations + events outbox
+Transaction semantics: ALL of population CRUD + crud_operations + outbox rows
 rows are committed atomically. On failure the job is marked failed, no partial state.
 """
 from __future__ import annotations

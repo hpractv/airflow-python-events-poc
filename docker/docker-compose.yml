@@ -43,7 +43,7 @@ services:
       - ${RALPH_REPO_ROOT:-..}/docker/init-db.sh:/docker-entrypoint-initdb.d/00_init-db.sh:ro
       - ${RALPH_REPO_ROOT:-..}/include/sql/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U airflow"]
+      test: [ "CMD-SHELL", "pg_isready -U airflow" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -57,11 +57,7 @@ services:
       - "10001:10001"
       - "10002:10002"
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "node -e \"require('net').connect(10000, '127.0.0.1').on('connect', function () { this.end(); process.exit(0); }).on('error', function () { process.exit(1); })\"",
-        ]
+      test: [ "CMD-SHELL", "node -e \"require('net').connect(10000, '127.0.0.1').on('connect', function () { this.end(); process.exit(0); }).on('error', function () { process.exit(1); })\"" ]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -89,7 +85,7 @@ services:
       airflow-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      test: [ "CMD", "curl", "-f", "http://localhost:8080/health" ]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -101,11 +97,7 @@ services:
       airflow-init:
         condition: service_completed_successfully
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "airflow jobs check --job-type SchedulerJob --hostname \"$$(hostname)\"",
-        ]
+      test: [ "CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$$(hostname)\"" ]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -149,13 +141,7 @@ services:
       eventhub-emulator:
         condition: service_healthy
     healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health').read()",
-        ]
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health').read()" ]
       interval: 10s
       timeout: 5s
       retries: 12

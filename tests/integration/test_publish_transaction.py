@@ -13,7 +13,7 @@ def setup(pg_engine, monkeypatch):
     monkeypatch.setenv("DEFAULT_EVENT_SOURCE", "/poc-events")
     yield
     with pg_engine.begin() as conn:
-        conn.execute(text("DELETE FROM events"))
+        conn.execute(text("DELETE FROM outbox"))
         conn.execute(text("DELETE FROM import_jobs"))
 
 
@@ -32,7 +32,7 @@ def _insert_pending_event(conn, job_id, retry_count=0):
         "data": {"import_job_id": job_id, "first_name": "Alice"},
     }
     result = conn.execute(
-        text("INSERT INTO events (import_job_id, cloud_event, status, retry_count) "
+        text("INSERT INTO outbox (import_job_id, cloud_event, status, retry_count) "
              "VALUES (:jid, CAST(:ce AS JSONB), 'pending', :rc) RETURNING id"),
         {"jid": job_id, "ce": json.dumps(ce), "rc": retry_count},
     )
@@ -46,7 +46,7 @@ def _run_publish(pg_engine, raise_on_send=False):
 
     with pg_engine.begin() as conn:
         rows = conn.execute(
-            text("SELECT id, cloud_event FROM events WHERE status='pending' "
+            text("SELECT id, cloud_event FROM outbox WHERE status='pending' "
                  "ORDER BY inserted_at FOR UPDATE SKIP LOCKED LIMIT 100")
         ).fetchall()
 
@@ -69,13 +69,13 @@ def _run_publish(pg_engine, raise_on_send=False):
 
         if sent_ids:
             conn.execute(
-                text("UPDATE events SET status='published', published_at=:now WHERE id = ANY(CAST(:ids AS uuid[]))"),
+                text("UPDATE outbox SET status='published', published_at=:now WHERE id = ANY(CAST(:ids AS uuid[]))"),
                 {"now": now, "ids": sent_ids},
             )
 
         if failed_ids:
             conn.execute(
-                text(f"UPDATE events SET retry_count=retry_count+1, last_error=:err, "
+                text(f"UPDATE outbox SET retry_count=retry_count+1, last_error=:err, "
                      f"status=CASE WHEN retry_count+1>={_MAX_RETRIES} THEN 'failed' ELSE 'pending' END "
                      "WHERE id = ANY(CAST(:ids AS uuid[]))"),
                 {"err": send_error, "ids": failed_ids},
@@ -90,7 +90,7 @@ def test_publish_marks_published(pg_engine):
     _run_publish(pg_engine)
 
     with pg_engine.connect() as conn:
-        row = conn.execute(text("SELECT status, published_at FROM events WHERE id=:id"), {"id": evt_id}).fetchone()
+        row = conn.execute(text("SELECT status, published_at FROM outbox WHERE id=:id"), {"id": evt_id}).fetchone()
     assert row.status == "published"
     assert row.published_at is not None
 
@@ -103,7 +103,7 @@ def test_publish_failure_increments_retry(pg_engine):
     _run_publish(pg_engine, raise_on_send=True)
 
     with pg_engine.connect() as conn:
-        row = conn.execute(text("SELECT status, retry_count FROM events WHERE id=:id"), {"id": evt_id}).fetchone()
+        row = conn.execute(text("SELECT status, retry_count FROM outbox WHERE id=:id"), {"id": evt_id}).fetchone()
     assert row.retry_count == 1
     assert row.status == "pending"
 
@@ -116,5 +116,5 @@ def test_publish_failure_marks_failed_after_max_retries(pg_engine):
     _run_publish(pg_engine, raise_on_send=True)
 
     with pg_engine.connect() as conn:
-        row = conn.execute(text("SELECT status FROM events WHERE id=:id"), {"id": evt_id}).fetchone()
+        row = conn.execute(text("SELECT status FROM outbox WHERE id=:id"), {"id": evt_id}).fetchone()
     assert row.status == "failed"

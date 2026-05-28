@@ -118,7 +118,7 @@ def clean_e2e_db(pg_e2e_engine):
     """Truncate all app tables before each local e2e test for isolation."""
     yield
     with pg_e2e_engine.begin() as conn:
-        conn.execute(text("DELETE FROM events"))
+        conn.execute(text("DELETE FROM outbox"))
         conn.execute(text("DELETE FROM crud_operations"))
         conn.execute(text("DELETE FROM population"))
         conn.execute(text("DELETE FROM import_jobs"))
